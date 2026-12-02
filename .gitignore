@@ -1,0 +1,6 @@
+smartspend.db
+smartspend.db-shm
+smartspend.db-wal
+__pycache__/
+*.py[cod]
+.venv/
