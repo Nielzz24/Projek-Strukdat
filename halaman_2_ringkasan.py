@@ -6,6 +6,8 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
+from merge_sort import merge_sort
+
 
 def render_page(services: Any) -> None:
     st.header("Ringkasan keuangan")
@@ -77,7 +79,7 @@ def render_page(services: Any) -> None:
             daily_frame = pd.DataFrame(
                 [
                     {"Tanggal": day, "Jenis": kind, "Nominal (IDR)": amount}
-                    for (day, kind), amount in sorted(daily_totals.items())
+                    for (day, kind), amount in merge_sort(daily_totals.items())
                 ]
             )
             st.plotly_chart(
@@ -95,7 +97,7 @@ def render_page(services: Any) -> None:
 
     if totals:
         st.subheader("Top 3 kategori pengeluaran")
-        top_categories = sorted(
+        top_categories = merge_sort(
             totals.items(), key=lambda item: item[1], reverse=True
         )[:3]
         for index, (category, amount) in enumerate(top_categories, start=1):

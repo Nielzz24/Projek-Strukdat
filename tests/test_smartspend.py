@@ -6,13 +6,15 @@ import zlib
 from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pandas as pd
 
+from merge_sort import merge_sort
 from SmartSpend import (
     _make_excel_report,
     _make_pdf_report,
+    ask_gemini,
     DatabaseConnection,
     authenticate_user,
     answer_local_question,
@@ -36,6 +38,32 @@ from SmartSpend import (
     transaction_summary,
     undo_last_transaction,
 )
+
+
+class MergeSortTests(unittest.TestCase):
+    def test_sorts_by_key_in_both_directions_and_preserves_equal_item_order(self) -> None:
+        items = [
+            {"name": "first", "value": 2},
+            {"name": "second", "value": 1},
+            {"name": "third", "value": 2},
+        ]
+
+        ascending = merge_sort(items, key=lambda item: item["value"])
+        descending = merge_sort(items, key=lambda item: item["value"], reverse=True)
+
+        self.assertEqual(
+            [item["name"] for item in ascending],
+            ["second", "first", "third"],
+        )
+        self.assertEqual(
+            [item["name"] for item in descending],
+            ["first", "third", "second"],
+        )
+        self.assertEqual([item["name"] for item in items], ["first", "second", "third"])
+
+    def test_sorts_empty_and_single_item_iterables(self) -> None:
+        self.assertEqual(merge_sort([]), [])
+        self.assertEqual(merge_sort([4]), [4])
 
 
 def make_transaction(
@@ -153,6 +181,38 @@ class SmartSpendCoreTests(unittest.TestCase):
         self.assertIn("Jumlah pengeluaran: 3", summary)
         self.assertIn("Total pengeluaran: Rp175,000", summary)
         self.assertNotIn("Makan siang", summary)
+
+    def test_gemini_receives_latest_question_and_structured_chat_history(self) -> None:
+        response = Mock()
+        response.json.return_value = {
+            "candidates": [
+                {"content": {"parts": [{"text": "Jawaban sesuai pertanyaan."}]}}
+            ]
+        }
+        with patch("halaman_5_ai_laporan.requests.post", return_value=response) as post:
+            answer = ask_gemini(
+                "Konteks keuangan\nPertanyaan: Berapa untuk Makanan?",
+                api_key="test-key",
+                history=[("user", "Pertanyaan lama"), ("assistant", "Jawaban lama")],
+            )
+
+        self.assertEqual(answer, "Jawaban sesuai pertanyaan.")
+        payload = post.call_args.kwargs["json"]
+        self.assertEqual(
+            [item["role"] for item in payload["contents"]],
+            ["user", "model", "user"],
+        )
+        self.assertEqual(
+            payload["contents"][-1]["parts"][0]["text"],
+            "Konteks keuangan\nPertanyaan: Berapa untuk Makanan?",
+        )
+        self.assertIn("pertanyaan terbaru", payload["systemInstruction"]["parts"][0]["text"])
+        self.assertEqual(post.call_args.kwargs["params"], {"key": "test-key"})
+
+    def test_gemini_requires_an_api_key(self) -> None:
+        with patch.dict("os.environ", {}, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "Gemini API key"):
+                ask_gemini("Pertanyaan")
 
     def test_local_analysis_provides_grounded_saving_suggestion(self) -> None:
         analysis = local_financial_analysis(self.transactions)

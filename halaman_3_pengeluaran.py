@@ -9,6 +9,8 @@ from typing import Any
 import pandas as pd
 import streamlit as st
 
+from merge_sort import merge_sort
+
 
 def render_page(services: Any) -> None:
     CATEGORIES = services.CATEGORIES
@@ -141,7 +143,9 @@ def render_page(services: Any) -> None:
                 imported = normalize_import_rows(read_uploaded_file(uploaded_file))
                 rates = {
                     code: get_idr_rate(code)
-                    for code in sorted({item["currency"] for item in imported})
+                    for code in merge_sort(
+                        {item["currency"] for item in imported}
+                    )
                 }
                 for item in imported:
                     item["exchange_rate"] = rates[item["currency"]]
@@ -163,7 +167,7 @@ def render_page(services: Any) -> None:
         keyword = search_col.text_input(
             "Kata kunci deskripsi/kategori", key="transaction_search"
         )
-        categories = ["Semua kategori"] + sorted(
+        categories = ["Semua kategori"] + merge_sort(
             {str(item["category"]) for item in transactions}
         )
         selected_category = category_col.selectbox(
@@ -239,7 +243,7 @@ def sort_transactions(
     if sort_by not in sort_keys:
         raise ValueError(f"Pilihan pengurutan tidak dikenal: {sort_by}")
     reverse = sort_by in {"amount_desc", "date_desc"}
-    return sorted(transactions, key=sort_keys[sort_by], reverse=reverse)
+    return merge_sort(transactions, key=sort_keys[sort_by], reverse=reverse)
 
 
 def filter_transactions(
