@@ -212,7 +212,7 @@ class SmartSpendCoreTests(unittest.TestCase):
         self.assertEqual(
             post.call_args.args[0],
             "https://generativelanguage.googleapis.com/v1beta/models/"
-            "gemini-3.8-flash:generateContent",
+            "gemini-3.5-flash-lite:generateContent",
         )
         self.assertEqual(
             post.call_args.kwargs["headers"], {"x-goog-api-key": "test-key"}
@@ -221,10 +221,10 @@ class SmartSpendCoreTests(unittest.TestCase):
             payload["generationConfig"],
             {
                 "maxOutputTokens": 1024,
-                "thinkingConfig": {"thinkingLevel": "low"},
+                "thinkingConfig": {"thinkingLevel": "minimal"},
             },
         )
-        self.assertEqual(post.call_args.kwargs["timeout"], (15, 90))
+        self.assertEqual(post.call_args.kwargs["timeout"], (10, 30))
 
     def test_gemini_timeout_has_a_clear_error_message(self) -> None:
         with patch(
@@ -234,27 +234,49 @@ class SmartSpendCoreTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "terlalu lama merespons"):
                 ask_gemini("Pertanyaan", api_key="test-key")
 
+    def test_gemini_invalid_key_has_actionable_error(self) -> None:
+        response = Mock()
+        response.ok = False
+        response.status_code = 401
+        response.json.return_value = {
+            "error": {"message": "API key not valid."}
+        }
+        with patch("halaman_5_ai_laporan.requests.post", return_value=response):
+            with self.assertRaisesRegex(RuntimeError, "Buat API key baru"):
+                ask_gemini("Pertanyaan", api_key="invalid-key")
+
     def test_gemini_requires_an_api_key(self) -> None:
         with patch.dict("os.environ", {}, clear=True):
-            with patch("halaman_5_ai_laporan.st.secrets", {}):
-                with self.assertRaisesRegex(RuntimeError, "Gemini API key"):
-                    ask_gemini("Pertanyaan")
+            with patch("halaman_5_ai_laporan.dotenv_values", return_value={}):
+                with patch("halaman_5_ai_laporan.st.secrets", {}):
+                    with self.assertRaisesRegex(RuntimeError, "Gemini API key"):
+                        ask_gemini("Pertanyaan")
 
     def test_gemini_api_key_uses_environment_before_streamlit_secrets(self) -> None:
-        with patch.dict("os.environ", {"GEMINI_API_KEY": "env-key"}, clear=True):
-            with patch(
-                "halaman_5_ai_laporan.st.secrets",
-                {"GEMINI_API_KEY": "streamlit-key"},
-            ):
-                self.assertEqual(get_gemini_api_key(), "env-key")
+        with patch("halaman_5_ai_laporan.dotenv_values", return_value={}):
+            with patch.dict("os.environ", {"GEMINI_API_KEY": "env-key"}, clear=True):
+                with patch(
+                    "halaman_5_ai_laporan.st.secrets",
+                    {"GEMINI_API_KEY": "streamlit-key"},
+                ):
+                    self.assertEqual(get_gemini_api_key(), "env-key")
 
     def test_gemini_api_key_reads_streamlit_secrets(self) -> None:
-        with patch.dict("os.environ", {}, clear=True):
-            with patch(
-                "halaman_5_ai_laporan.st.secrets",
-                {"GEMINI_API_KEY": "streamlit-key"},
-            ):
-                self.assertEqual(get_gemini_api_key(), "streamlit-key")
+        with patch("halaman_5_ai_laporan.dotenv_values", return_value={}):
+            with patch.dict("os.environ", {}, clear=True):
+                with patch(
+                    "halaman_5_ai_laporan.st.secrets",
+                    {"GEMINI_API_KEY": "streamlit-key"},
+                ):
+                    self.assertEqual(get_gemini_api_key(), "streamlit-key")
+
+    def test_gemini_api_key_prefers_local_env_file(self) -> None:
+        with patch(
+            "halaman_5_ai_laporan.dotenv_values",
+            return_value={"GEMINI_API_KEY": "file-key"},
+        ):
+            with patch.dict("os.environ", {"GEMINI_API_KEY": "old-env-key"}):
+                self.assertEqual(get_gemini_api_key(), "file-key")
 
     def test_local_analysis_provides_grounded_saving_suggestion(self) -> None:
         analysis = local_financial_analysis(self.transactions)

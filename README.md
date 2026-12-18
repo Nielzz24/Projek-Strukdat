@@ -10,7 +10,7 @@ proposal proyek.
 - Import transaksi CSV/XLSX, serta pencarian, filter tanggal/kategori, dan sorting.
 - Dashboard total pengeluaran, kategori terboros, donut chart, tren harian, dan top 3.
 - AI Coach lokal untuk ringkasan, pola pengeluaran, saran hemat, dan tanya-jawab
-  transaksi tanpa API key; Google Gemini API (`gemini-3.8-flash`) tersedia opsional.
+  transaksi tanpa API key; Google Gemini API (`gemini-3.5-flash-lite`) tersedia opsional.
 - Sinkronisasi catatan keuangan ke Google Sheets dan grafik kategori serta arus
   kas bulanan, jika dikonfigurasi.
 - Ekspor riwayat, rekap kategori, dan hasil analisis ke Excel dan PDF.
@@ -38,8 +38,8 @@ Ini tidak memerlukan akun MySQL.
 
 ## Menggunakan Gemini
 
-Untuk penggunaan lokal, aplikasi membaca key dari `tests/.env` atau environment
-variable `GEMINI_API_KEY`. Contoh isi `tests/.env`:
+Untuk penggunaan lokal, aplikasi membaca key dari `tests/.env` terlebih dahulu,
+lalu environment variable `GEMINI_API_KEY`. Contoh isi `tests/.env`:
 
 ```env
 GEMINI_API_KEY=KEY_ANDA

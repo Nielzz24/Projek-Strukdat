@@ -9,7 +9,7 @@ from typing import Any
 import pandas as pd
 import requests
 import streamlit as st
-from dotenv import load_dotenv
+from dotenv import dotenv_values
 from streamlit.errors import StreamlitSecretNotFoundError
 from fpdf import FPDF
 
@@ -30,15 +30,18 @@ TRANSACTION_FIELDS = [
 
 GEMINI_URL = (
     "https://generativelanguage.googleapis.com/v1beta/models/"
-    "gemini-3.8-flash:generateContent"
+    "gemini-3.5-flash-lite:generateContent"
 )
 
-
-load_dotenv(Path(__file__).resolve().parent / "tests" / ".env")
+GEMINI_ENV_FILE = Path(__file__).resolve().parent / "tests" / ".env"
 
 
 def get_gemini_api_key() -> str:
-    """Read the key from deployment secrets or the process environment."""
+    """Prefer the local env file, then the process environment or app secrets."""
+    file_key = dotenv_values(GEMINI_ENV_FILE).get("GEMINI_API_KEY")
+    if isinstance(file_key, str) and file_key.strip():
+        return file_key.strip()
+
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if api_key:
         return api_key
@@ -58,7 +61,7 @@ def render_page(services: Any) -> None:
     api_key = get_gemini_api_key()
 
     if api_key:
-        st.success("Mode Gemini aktif")
+        st.info("Gemini API key terkonfigurasi; validitas diperiksa saat digunakan.")
     else:
         st.info(
             "Gemini belum dikonfigurasi. AI Coach menggunakan analisis lokal "
@@ -237,7 +240,7 @@ def ask_gemini(
     history: list[tuple[str, str]] | None = None,
     financial_context: str | None = None,
 ) -> str:
-    """Send a prompt and optional chat history to Gemini 3.8 Flash."""
+    """Send a prompt and optional chat history to Gemini Flash-Lite."""
     api_key = (api_key or get_gemini_api_key()).strip()
     if not api_key or api_key == "MASUKKAN_API_KEY_GEMINI_ANDA_DI_SINI":
         raise RuntimeError("Gemini API key belum diisi.")
@@ -278,13 +281,24 @@ def ask_gemini(
                 "contents": contents,
                 "generationConfig": {
                     "maxOutputTokens": 1024,
-                    "thinkingConfig": {"thinkingLevel": "low"},
+                    "thinkingConfig": {"thinkingLevel": "minimal"},
                 },
             },
-            timeout=(15, 90),
+            timeout=(10, 30),
         )
         payload = response.json()
         if not response.ok:
+            if response.status_code == 401:
+                raise RuntimeError(
+                    "Google menolak Gemini API key (401). Buat API key baru "
+                    "di Google AI Studio, ganti nilai GEMINI_API_KEY di "
+                    "tests/.env, lalu mulai ulang aplikasi."
+                )
+            if response.status_code == 403:
+                raise RuntimeError(
+                    "Akses Gemini ditolak (403). Periksa pembatasan API key "
+                    "dan pastikan Generative Language API aktif di project Google."
+                )
             error_msg = payload.get("error", {}).get("message", response.text)
             raise RuntimeError(
                 f"Gemini API error ({response.status_code}): {error_msg}"
