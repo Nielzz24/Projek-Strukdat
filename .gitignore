@@ -4,3 +4,7 @@ smartspend.db-wal
 __pycache__/
 *.py[cod]
 .venv/
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml

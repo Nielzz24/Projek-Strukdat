@@ -1,19 +1,21 @@
 """Halaman 5: AI dan Laporan - analisis, tanya-jawab, dan ekspor."""
 
 import io
+import os
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
 import requests
 import streamlit as st
+from dotenv import load_dotenv
+from streamlit.errors import StreamlitSecretNotFoundError
 from fpdf import FPDF
 
 from halaman_2_ringkasan import category_totals
 from halaman_3_pengeluaran import sort_transactions
 from merge_sort import merge_sort
-
-import os
 
 TRANSACTION_FIELDS = [
     "id",
@@ -28,16 +30,22 @@ TRANSACTION_FIELDS = [
 
 GEMINI_URL = (
     "https://generativelanguage.googleapis.com/v1beta/models/"
-    "gemini-2.5-flash-lite:generateContent"
+    "gemini-3.8-flash:generateContent"
 )
 
-try:
-    from dotenv import load_dotenv
-    load_dotenv()
-except ImportError:
-    pass
 
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+load_dotenv(Path(__file__).resolve().parent / "tests" / ".env")
+
+
+def get_gemini_api_key() -> str:
+    """Read the key from deployment secrets or the process environment."""
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if api_key:
+        return api_key
+    try:
+        return str(st.secrets.get("GEMINI_API_KEY", "")).strip()
+    except StreamlitSecretNotFoundError:
+        return ""
 
 
 def render_page(services: Any) -> None:
@@ -47,13 +55,15 @@ def render_page(services: Any) -> None:
     )
     transactions = st.session_state.transactions
     incomes = st.session_state.incomes
-    api_key = GEMINI_API_KEY.strip()
+    api_key = get_gemini_api_key()
 
-    if api_key and api_key != "MASUKKAN_API_KEY_GEMINI_ANDA_DI_SINI":
-        st.success("Terhubung ke Google Gemini API")
+    if api_key:
+        st.success("Mode Gemini aktif")
     else:
-        st.error("GEMINI_API_KEY belum diisi di dalam kode.")
-        return
+        st.info(
+            "Gemini belum dikonfigurasi. AI Coach menggunakan analisis lokal "
+            "sampai pengelola menambahkan GEMINI_API_KEY ke secrets atau environment."
+        )
 
     st.caption(
         "Saran AI bersifat informatif, bukan nasihat keuangan profesional. "
@@ -67,21 +77,26 @@ def render_page(services: Any) -> None:
         disabled=not transactions and not incomes,
         use_container_width=True,
     ):
-        prompt = (
-            "Anda adalah AI Financial Coach yang membantu mahasiswa dan pekerja muda "
-            "mengelola pengeluaran. Analisis data berikut dalam bahasa Indonesia. "
-            "Tunjukkan kebocoran/pola boros dengan bukti angka, lalu berikan 3-5 "
-            "saran penghematan konkret yang terukur (nominal atau frekuensi). "
-            "Jangan mengarang pendapatan atau kondisi pengguna.\n\n"
-            + transaction_summary(transactions, incomes)
-        )
-        with st.spinner("Gemini sedang menganalisis pengeluaran..."):
-            try:
-                st.session_state.ai_analysis = ask_gemini(
-                    prompt, api_key=api_key
-                )
-            except RuntimeError as exc:
-                st.error(str(exc))
+        if api_key:
+            prompt = (
+                "Anda adalah AI Financial Coach yang membantu mahasiswa dan pekerja muda "
+                "mengelola pengeluaran. Analisis data berikut dalam bahasa Indonesia. "
+                "Tunjukkan kebocoran/pola boros dengan bukti angka, lalu berikan 3-5 "
+                "saran penghematan konkret yang terukur (nominal atau frekuensi). "
+                "Jangan mengarang pendapatan atau kondisi pengguna.\n\n"
+                + transaction_summary(transactions, incomes)
+            )
+            with st.spinner("Gemini sedang menganalisis pengeluaran..."):
+                try:
+                    st.session_state.ai_analysis = ask_gemini(
+                        prompt, api_key=api_key
+                    )
+                except RuntimeError as exc:
+                    st.error(str(exc))
+        else:
+            st.session_state.ai_analysis = local_financial_analysis(
+                transactions, incomes
+            )
 
     if st.session_state.ai_analysis:
         st.subheader("Hasil analisis")
@@ -106,21 +121,30 @@ def render_page(services: Any) -> None:
         else:
             conversation = st.session_state.ai_chat[-6:]
             context_data = transaction_summary(transactions, incomes)
-            with st.spinner("Menunggu jawaban Gemini..."):
-                try:
-                    answer = ask_gemini(
-                        clean_question,
-                        api_key=api_key,
-                        history=conversation,
-                        financial_context=context_data,
-                    )
-                except RuntimeError as exc:
-                    st.error(str(exc))
-                else:
-                    st.session_state.ai_chat.extend(
-                        [("user", clean_question), ("assistant", answer)]
-                    )
-                    st.rerun()
+            if api_key:
+                with st.spinner("Menunggu jawaban Gemini..."):
+                    try:
+                        answer = ask_gemini(
+                            clean_question,
+                            api_key=api_key,
+                            history=conversation,
+                            financial_context=context_data,
+                        )
+                    except RuntimeError as exc:
+                        st.error(str(exc))
+                    else:
+                        st.session_state.ai_chat.extend(
+                            [("user", clean_question), ("assistant", answer)]
+                        )
+                        st.rerun()
+            else:
+                answer = answer_local_question(
+                    clean_question, transactions, incomes
+                )
+                st.session_state.ai_chat.extend(
+                    [("user", clean_question), ("assistant", answer)]
+                )
+                st.rerun()
 
     for role, message in st.session_state.ai_chat:
         with st.chat_message("user" if role == "user" else "assistant"):
@@ -213,10 +237,10 @@ def ask_gemini(
     history: list[tuple[str, str]] | None = None,
     financial_context: str | None = None,
 ) -> str:
-    """Send a prompt and optional chat history to Gemini 2.5 Flash."""
-    api_key = (api_key or GEMINI_API_KEY).strip()
+    """Send a prompt and optional chat history to Gemini 3.8 Flash."""
+    api_key = (api_key or get_gemini_api_key()).strip()
     if not api_key or api_key == "MASUKKAN_API_KEY_GEMINI_ANDA_DI_SINI":
-        raise RuntimeError("GEMINI_API_KEY belum diisi di dalam kode.")
+        raise RuntimeError("Gemini API key belum diisi.")
 
     system_text = (
         "Anda adalah asisten SmartSpend yang menjawab dalam bahasa Indonesia. "
@@ -248,13 +272,16 @@ def ask_gemini(
     try:
         response = requests.post(
             GEMINI_URL,
-            params={"key": api_key},
+            headers={"x-goog-api-key": api_key},
             json={
                 "systemInstruction": {"parts": [{"text": system_text}]},
                 "contents": contents,
-                "generationConfig": {"temperature": 0.2},
+                "generationConfig": {
+                    "maxOutputTokens": 1024,
+                    "thinkingConfig": {"thinkingLevel": "low"},
+                },
             },
-            timeout=45,
+            timeout=(15, 90),
         )
         payload = response.json()
         if not response.ok:
@@ -262,6 +289,11 @@ def ask_gemini(
             raise RuntimeError(
                 f"Gemini API error ({response.status_code}): {error_msg}"
             )
+    except requests.Timeout as exc:
+        raise RuntimeError(
+            "Gemini terlalu lama merespons. Coba lagi beberapa saat; "
+            "jika berulang, periksa koneksi internet atau proxy."
+        ) from exc
     except requests.RequestException as exc:
         raise RuntimeError(f"Permintaan ke Gemini gagal: {exc}") from exc
     except ValueError as exc:

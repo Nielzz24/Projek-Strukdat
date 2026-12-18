@@ -10,7 +10,7 @@ proposal proyek.
 - Import transaksi CSV/XLSX, serta pencarian, filter tanggal/kategori, dan sorting.
 - Dashboard total pengeluaran, kategori terboros, donut chart, tren harian, dan top 3.
 - AI Coach lokal untuk ringkasan, pola pengeluaran, saran hemat, dan tanya-jawab
-  transaksi tanpa API key; Google Gemini API (`gemini-2.5-flash`) tersedia opsional.
+  transaksi tanpa API key; Google Gemini API (`gemini-3.8-flash`) tersedia opsional.
 - Sinkronisasi catatan keuangan ke Google Sheets dan grafik kategori serta arus
   kas bulanan, jika dikonfigurasi.
 - Ekspor riwayat, rekap kategori, dan hasil analisis ke Excel dan PDF.
@@ -38,12 +38,23 @@ Ini tidak memerlukan akun MySQL.
 
 ## Menggunakan Gemini
 
-Di halaman **AI & Laporan**, masukkan Gemini API key untuk mengaktifkan model
-generatif. Buat key melalui [Google AI Studio](https://aistudio.google.com/app/apikey).
-Key yang dimasukkan di aplikasi hanya digunakan selama sesi berjalan dan
-dihapus saat keluar; key tidak disimpan ke database. Sebagai alternatif, atur
-environment variable `GEMINI_API_KEY` sebelum menjalankan aplikasi.
-Tanpa key, aplikasi tetap menyediakan mode lokal berbasis aturan.
+Untuk penggunaan lokal, aplikasi membaca key dari `tests/.env` atau environment
+variable `GEMINI_API_KEY`. Contoh isi `tests/.env`:
+
+```env
+GEMINI_API_KEY=KEY_ANDA
+```
+
+Untuk deployment, simpan key sebagai Streamlit secret:
+
+```toml
+GEMINI_API_KEY = "KEY_ANDA"
+```
+
+Buat key melalui [Google AI Studio](https://aistudio.google.com/app/apikey).
+Jangan menaruh key di source code atau commit file secrets; file `.env` dan
+`.streamlit/secrets.toml` diabaikan Git. Tanpa key, AI Coach tetap menyediakan
+mode lokal berbasis aturan.
 
 ## Struktur halaman
 

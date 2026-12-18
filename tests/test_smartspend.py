@@ -9,8 +9,10 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pandas as pd
+import requests
 
 from merge_sort import merge_sort
+from halaman_5_ai_laporan import get_gemini_api_key
 from SmartSpend import (
     _make_excel_report,
     _make_pdf_report,
@@ -207,12 +209,52 @@ class SmartSpendCoreTests(unittest.TestCase):
             "Konteks keuangan\nPertanyaan: Berapa untuk Makanan?",
         )
         self.assertIn("pertanyaan terbaru", payload["systemInstruction"]["parts"][0]["text"])
-        self.assertEqual(post.call_args.kwargs["params"], {"key": "test-key"})
+        self.assertEqual(
+            post.call_args.args[0],
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            "gemini-3.8-flash:generateContent",
+        )
+        self.assertEqual(
+            post.call_args.kwargs["headers"], {"x-goog-api-key": "test-key"}
+        )
+        self.assertEqual(
+            payload["generationConfig"],
+            {
+                "maxOutputTokens": 1024,
+                "thinkingConfig": {"thinkingLevel": "low"},
+            },
+        )
+        self.assertEqual(post.call_args.kwargs["timeout"], (15, 90))
+
+    def test_gemini_timeout_has_a_clear_error_message(self) -> None:
+        with patch(
+            "halaman_5_ai_laporan.requests.post",
+            side_effect=requests.Timeout("read timed out"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "terlalu lama merespons"):
+                ask_gemini("Pertanyaan", api_key="test-key")
 
     def test_gemini_requires_an_api_key(self) -> None:
         with patch.dict("os.environ", {}, clear=True):
-            with self.assertRaisesRegex(RuntimeError, "Gemini API key"):
-                ask_gemini("Pertanyaan")
+            with patch("halaman_5_ai_laporan.st.secrets", {}):
+                with self.assertRaisesRegex(RuntimeError, "Gemini API key"):
+                    ask_gemini("Pertanyaan")
+
+    def test_gemini_api_key_uses_environment_before_streamlit_secrets(self) -> None:
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "env-key"}, clear=True):
+            with patch(
+                "halaman_5_ai_laporan.st.secrets",
+                {"GEMINI_API_KEY": "streamlit-key"},
+            ):
+                self.assertEqual(get_gemini_api_key(), "env-key")
+
+    def test_gemini_api_key_reads_streamlit_secrets(self) -> None:
+        with patch.dict("os.environ", {}, clear=True):
+            with patch(
+                "halaman_5_ai_laporan.st.secrets",
+                {"GEMINI_API_KEY": "streamlit-key"},
+            ):
+                self.assertEqual(get_gemini_api_key(), "streamlit-key")
 
     def test_local_analysis_provides_grounded_saving_suggestion(self) -> None:
         analysis = local_financial_analysis(self.transactions)
